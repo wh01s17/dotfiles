@@ -1,6 +1,7 @@
 // Notification service for the wh01s17 shell.
 
 import QtQuick
+import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
@@ -49,7 +50,9 @@ Item {
   readonly property bool barVertical: barPosition === "left" || barPosition === "right"
   readonly property int defaultBarSize: barVertical ? Style.bar.sizeVertical : Style.bar.sizeHorizontal
   readonly property int liveBarSize: shell && shell.bar && !shell.bar.barHidden ? Math.max(0, shell.bar.barSize) : defaultBarSize
-  readonly property int barClearance: liveBarSize + Style.gapsOut
+  readonly property int popupInset: Math.max(Style.gapsOut, Style.space(12))
+  readonly property int barClearance: liveBarSize + popupInset
+  readonly property int visibleCardLimit: 3
 
   // Live Notification objects by originalId, kept OUT of the ListModels: a
   // QObject stored in a model role becomes a dangling C++ pointer when the
@@ -966,7 +969,7 @@ Item {
       color: "transparent"
 
       readonly property var popupPlacement: NotificationLogic.popupPlacement(
-        service.barPosition, service.barClearance, Style.gapsOut)
+        service.barPosition, service.barClearance, service.popupInset)
 
       // Full-screen, fixed-size surface (like the OSD overlay). Adding or
       // removing a toast changes only the content inside; the Wayland surface
@@ -974,87 +977,119 @@ Item {
       // which is what stretched/squished the cards during count changes.
       anchors { top: true; bottom: true; left: true; right: true }
 
-      // Keep the surface click-through except over the toast column, so the
+      // Keep the surface click-through except over the toast viewport, so the
       // rest of the (invisible) full-screen overlay never eats input.
-      mask: Region { item: popupColumn }
+      mask: Region { item: popupViewport }
 
-      ColumnLayout {
-        id: popupColumn
+      Flickable {
+        id: popupViewport
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.topMargin: popupWindow.popupPlacement.margins.top
         anchors.rightMargin: popupWindow.popupPlacement.margins.right
-        spacing: Style.space(8)
 
-        Repeater {
-          model: popupModel
+        // Keep all the delegates and their timers alive while clipping the stack.
+        property Item firstOverflowCard: null
+        readonly property real stackHeight: firstOverflowCard
+          ? firstOverflowCard.y - popupColumn.spacing : popupColumn.implicitHeight
+        readonly property bool overflowing: contentHeight > height
 
-          // The delegate is a slot Item that owns lifetime timer state. The
-          // actual visuals live in NotificationCard, which the history panel
-          // also reuses.
-          delegate: Item {
-            id: cardSlot
-            required property int index
-            required property string app
-            required property string appIcon
-            required property string summary
-            required property string body
-            required property string image
-            required property string glyph
-            required property int urgency
-            required property double expireTimeout
-            required property double timestamp
+        width: popupColumn.implicitWidth + (overflowing ? Style.space(10) : 0)
+        height: Math.max(0, Math.min(stackHeight, parent.height * 0.38))
+        contentWidth: width
+        contentHeight: popupColumn.implicitHeight
+        clip: true
+        interactive: overflowing
+        flickableDirection: Flickable.VerticalFlick
+        boundsBehavior: Flickable.StopAtBounds
 
-            // Each card sizes itself based on mode (text vs media); the slot
-            // tracks the card so the column auto-fits to whichever is widest.
-            Layout.preferredWidth: card.implicitWidth
-            Layout.alignment: Qt.AlignRight
-            implicitHeight: card.implicitHeight
+        function updateOverflowCard() {
+          firstOverflowCard = popupRepeater.itemAt(service.visibleCardLimit)
+        }
 
-            readonly property real lifetime: service.durationFor(cardSlot.urgency, cardSlot.expireTimeout)
-            property real remainingLifetime: 1.0
-            readonly property bool ticking: cardSlot.lifetime > 0 && !card.hovered
+        Controls.ScrollBar.vertical: Controls.ScrollBar {
+          width: Style.space(9)
+          policy: popupViewport.overflowing ? Controls.ScrollBar.AlwaysOn : Controls.ScrollBar.AlwaysOff
+        }
 
-            // A client updating this notification in place rewrites the row
-            // under the card (see refreshPopup). New text deserves a full look,
-            // so the countdown starts over instead of running out the clock the
-            // superseded text was already most of the way through. Delegates
-            // keep their own row as the model changes around them, so only a
-            // real content change lands here.
-            onSummaryChanged: cardSlot.remainingLifetime = 1.0
-            onBodyChanged: cardSlot.remainingLifetime = 1.0
-            onImageChanged: cardSlot.remainingLifetime = 1.0
+        ColumnLayout {
+          id: popupColumn
+          width: implicitWidth
+          spacing: Style.space(8)
 
-            Timer {
-              interval: 50
-              repeat: true
-              running: cardSlot.ticking
-              onTriggered: {
-                if (cardSlot.lifetime <= 0) return
-                cardSlot.remainingLifetime -= 50.0 / cardSlot.lifetime
-                if (cardSlot.remainingLifetime <= 0) {
-                  cardSlot.remainingLifetime = 0
-                  service.expirePopup(cardSlot.index)
+          Repeater {
+            id: popupRepeater
+            model: popupModel
+            onItemAdded: Qt.callLater(popupViewport.updateOverflowCard)
+            onItemRemoved: Qt.callLater(popupViewport.updateOverflowCard)
+
+            // The delegate is a slot Item that owns lifetime timer state. The
+            // actual visuals live in NotificationCard, which the history panel
+            // also reuses.
+            delegate: Item {
+              id: cardSlot
+              required property int index
+              required property string app
+              required property string appIcon
+              required property string summary
+              required property string body
+              required property string image
+              required property string glyph
+              required property int urgency
+              required property double expireTimeout
+              required property double timestamp
+
+              // Each card sizes itself based on mode (text vs media); the slot
+              // tracks the card so the column auto-fits to whichever is widest.
+              Layout.preferredWidth: card.implicitWidth
+              Layout.alignment: Qt.AlignRight
+              implicitHeight: card.implicitHeight
+
+              readonly property real lifetime: service.durationFor(cardSlot.urgency, cardSlot.expireTimeout)
+              property real remainingLifetime: 1.0
+              readonly property bool ticking: cardSlot.lifetime > 0 && !card.hovered
+
+              // A client updating this notification in place rewrites the row
+              // under the card (see refreshPopup). New text deserves a full look,
+              // so the countdown starts over instead of running out the clock the
+              // superseded text was already most of the way through. Delegates
+              // keep their own row as the model changes around them, so only a
+              // real content change lands here.
+              onSummaryChanged: cardSlot.remainingLifetime = 1.0
+              onBodyChanged: cardSlot.remainingLifetime = 1.0
+              onImageChanged: cardSlot.remainingLifetime = 1.0
+
+              Timer {
+                interval: 50
+                repeat: true
+                running: cardSlot.ticking
+                onTriggered: {
+                  if (cardSlot.lifetime <= 0) return
+                  cardSlot.remainingLifetime -= 50.0 / cardSlot.lifetime
+                  if (cardSlot.remainingLifetime <= 0) {
+                    cardSlot.remainingLifetime = 0
+                    service.expirePopup(cardSlot.index)
+                  }
                 }
               }
-            }
 
-            NotificationCard {
-              id: card
-              anchors.right: parent.right
-              app: cardSlot.app
-              appIcon: cardSlot.appIcon
-              summary: cardSlot.summary
-              body: cardSlot.body
-              image: cardSlot.image
-              urgency: cardSlot.urgency
-              timestamp: cardSlot.timestamp
-              cornerRadius: service.cornerRadius
-              fontFamily: service.shell && service.shell.bar ? service.shell.bar.fontFamily : ""
-              glyph: cardSlot.glyph
+              NotificationCard {
+                id: card
+                anchors.right: parent.right
+                app: cardSlot.app
+                appIcon: cardSlot.appIcon
+                summary: cardSlot.summary
+                body: cardSlot.body
+                image: cardSlot.image
+                urgency: cardSlot.urgency
+                timestamp: cardSlot.timestamp
+                cornerRadius: service.cornerRadius
+                fontFamily: service.shell && service.shell.bar ? service.shell.bar.fontFamily : ""
+                glyph: cardSlot.glyph
 
-              onCloseRequested: service.dismissPopup(cardSlot.index)
-              onCardClicked: service.invokePopupDefault(cardSlot.index)
+                onCloseRequested: service.dismissPopup(cardSlot.index)
+                onCardClicked: service.invokePopupDefault(cardSlot.index)
+              }
             }
           }
         }
