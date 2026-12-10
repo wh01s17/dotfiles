@@ -44,7 +44,7 @@ Item {
   property string wh01s17ConfigDir: home + "/.config/wh01s17"
   property var fallbackBarConfig: ({
     position: "top",
-    transparent: false,
+    transparent: true,
     centerAnchor: "core.clock",
     layout: { left: [], center: [], right: [] }
   })
