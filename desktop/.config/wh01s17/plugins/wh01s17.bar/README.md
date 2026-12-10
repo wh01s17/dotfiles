@@ -16,7 +16,7 @@ the shell for its whole session.
 
 The bar config lives under the `bar:` key of [`~/.config/wh01s17/shell.json`](../../README.md#shelljson-shape). Out of the box the shell uses [`config/wh01s17/shell.json`](../../../config/wh01s17/shell.json). Once you customize anything via the bar gestures, `wh01s17 bar ...`, or by editing shell.json directly, your file is canonical — there is no deep-merge.
 
-The bar is configured directly on the bar itself: drag empty bar space (or click-and-hold) to move the bar to another screen edge, double-left-click empty center-bar space to toggle transparency, and drag widgets to reorder them. The `wh01s17 bar position`, `wh01s17 bar transparent`, `wh01s17 bar move`, and `wh01s17 bar set` commands do the same from scripts. Enable or disable widgets with `wh01s17 plugin enable` and `wh01s17 plugin disable` (widget ids come from `wh01s17 plugin list`).
+The bar is configured directly on the bar itself: drag empty bar space (or click-and-hold) to move the bar to another screen edge, and drag widgets to reorder them. The `wh01s17 bar position`, `wh01s17 bar transparent`, `wh01s17 bar move`, and `wh01s17 bar set` commands do the same from scripts. Enable or disable widgets with `wh01s17 plugin enable` and `wh01s17 plugin disable` (widget ids come from `wh01s17 plugin list`).
 
 Example `shell.json` (bar subtree only shown):
 
