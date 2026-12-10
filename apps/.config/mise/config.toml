@@ -6,7 +6,7 @@ gemini = { version = "latest", allow_builds = ["@github/keytar", "node-pty"] }
 gh = "latest"
 node = "latest"
 "npm:@xai-official/grok" = "latest"
-opencode = { version = "latest", allow_builds = ["@opencode/cli"] }
+opencode = "latest"
 
 [settings.upgrade]
 auto_prune = false
