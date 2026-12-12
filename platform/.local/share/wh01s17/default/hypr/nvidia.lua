@@ -20,8 +20,11 @@ if o.shell_succeeds(o.shell_quote(nvidia)) then
       hl.env("__GLX_VENDOR_LIBRARY_NAME", "nvidia")
     end
   elseif o.shell_succeeds(o.shell_quote(nvidia_without_gsp)) then
-    hl.env("NVD_BACKEND", "egl")
+    -- nvidia-vaapi-driver's EGL backend is broken on current drivers; the
+    -- direct backend works on pre-GSP GPUs (e.g. Pascal) too.
+    hl.env("NVD_BACKEND", "direct")
     if nvidia_is_display then
+      hl.env("LIBVA_DRIVER_NAME", "nvidia")
       hl.env("__GLX_VENDOR_LIBRARY_NAME", "nvidia")
     end
   end
