@@ -17,6 +17,9 @@ if o.shell_succeeds(o.shell_quote(nvidia)) then
     hl.env("NVD_BACKEND", "direct")
     if nvidia_is_display then
       hl.env("LIBVA_DRIVER_NAME", "nvidia")
+      -- Firefox's RDD sandbox blocks /dev/nvidia*, so vaInitialize fails and
+      -- video decoding falls back to the CPU.
+      hl.env("MOZ_DISABLE_RDD_SANDBOX", "1")
       hl.env("__GLX_VENDOR_LIBRARY_NAME", "nvidia")
     end
   elseif o.shell_succeeds(o.shell_quote(nvidia_without_gsp)) then
@@ -25,6 +28,9 @@ if o.shell_succeeds(o.shell_quote(nvidia)) then
     hl.env("NVD_BACKEND", "direct")
     if nvidia_is_display then
       hl.env("LIBVA_DRIVER_NAME", "nvidia")
+      -- Firefox's RDD sandbox blocks /dev/nvidia*, so vaInitialize fails and
+      -- video decoding falls back to the CPU.
+      hl.env("MOZ_DISABLE_RDD_SANDBOX", "1")
       hl.env("__GLX_VENDOR_LIBRARY_NAME", "nvidia")
     end
   end
