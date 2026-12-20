@@ -411,14 +411,6 @@ Panel {
     if (panel.loadedContent) panel.loadedContent.forceActiveFocus()
   }
 
-  function accountDetail(account) {
-    var parts = []
-    if (String(account.plan || "") !== "") parts.push(account.plan)
-    if (account.resetCredits && Number(account.resetCredits.available) > 0)
-      parts.push(freeResetsText(Number(account.resetCredits.available)))
-    return parts.join(" · ")
-  }
-
   // Only the agents `wh01s17-agent-account-add` signs in get the link; any
   // other agent's sign-in trouble stays text, with its own help to follow.
   function supportsSignIn(p) {
@@ -467,17 +459,16 @@ Panel {
   }
 
   function resetCreditsText(credits) {
-    if (!credits || !(Number(credits.available) > 0)) return ""
-    var count = Number(credits.available)
+    if (!credits || !Number.isInteger(credits.available) || credits.available < 0) return ""
+    var count = credits.available
+    if (count === 0) return Commons.I18n.t("agents.noFreeResets")
     var expires = new Date(String(credits.nextExpiresAt || "")).getTime()
-    if (isFinite(expires) && expires > nowMs) {
+    if (isFinite(expires)) {
+      // Tras el vencimiento, esperar un recuento actualizado.
+      if (expires <= nowMs) return ""
       return Commons.I18n.tn("agents.freeResetsExpires", count)
         .arg(Commons.I18n.formatNumber(count)).arg(formatDuration(expires - nowMs))
     }
-    return freeResetsText(count)
-  }
-
-  function freeResetsText(count) {
     return Commons.I18n.tn("agents.freeResets", count).arg(Commons.I18n.formatNumber(count))
   }
 
@@ -1463,7 +1454,7 @@ Panel {
 
 
     Column {
-      visible: !section.multi && section.windows.length > 0
+      visible: !section.multi && (section.windows.length > 0 || providerResets.text !== "")
       width: parent.width
       spacing: Style.space(12)
 
@@ -1479,14 +1470,9 @@ Panel {
         }
       }
 
-      Text {
-        textFormat: Text.PlainText
-        visible: text !== ""
-        width: parent.width
-        text: root.resetCreditsText(section.provider ? section.provider.resetCredits : null)
-        color: root.dim
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.caption
+      ResetCredits {
+        id: providerResets
+        credits: section.provider ? section.provider.resetCredits : null
       }
     }
 
@@ -1578,6 +1564,10 @@ Panel {
               stale: accountBlock.modelData.stale === true
               fetchedAt: Number(accountBlock.modelData.fetchedAt || 0)
             }
+          }
+
+          ResetCredits {
+            credits: accountBlock.modelData.resetCredits
           }
         }
       }
@@ -1850,7 +1840,7 @@ Panel {
             - (signInLink.visible ? signInLink.implicitWidth + detailRow.spacing : 0)))
           elide: Text.ElideRight
           text: {
-            var detail = root.accountDetail(head.account)
+            var detail = String(head.account.plan || "")
             return detail !== "" ? "· " + detail : ""
           }
           color: root.dim
@@ -1978,6 +1968,18 @@ Panel {
     }
   }
 
+  component ResetCredits: Text {
+    required property var credits
+    width: parent.width
+    visible: text !== ""
+    textFormat: Text.PlainText
+    wrapMode: Text.WordWrap
+    text: root.resetCreditsText(credits)
+    color: credits && credits.available > 0 ? Commons.Colors.accent : root.dim
+    font.family: root.fontFamily
+    font.pixelSize: Style.font.caption
+  }
+
   // One line per limit window: title, meter, percentage, and reset. A
   // model-scoped allowance on the same clock ("Fable" on Weekly) is a marker
   // on this row's meter, named in the row's tooltip.
@@ -2043,7 +2045,7 @@ Panel {
       id: compactValueMetrics
       font.family: root.fontFamily
       font.pixelSize: Style.font.bodySmall
-      text: "00h 00m"
+      text: "↻ " + root.formatDuration((23 * 60 + 59) * 60000)
     }
 
     // How long until the window resets. The meter says how full it is; the
@@ -2055,7 +2057,7 @@ Panel {
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
       horizontalAlignment: Text.AlignRight
-      text: compact.resetMs > 0 ? root.formatDuration(compact.resetMs) : ""
+      text: compact.resetMs > 0 ? "↻ " + root.formatDuration(compact.resetMs) : ""
       color: root.dim
       font.family: root.fontFamily
       font.pixelSize: Style.font.bodySmall

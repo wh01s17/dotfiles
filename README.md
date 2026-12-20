@@ -315,7 +315,10 @@ ver [docs/tema.md](docs/tema.md)): esquinas en escalera, sliders y medidores
 por bloques, y paneles que se despliegan desde la barra y se transforman entre
 sí en pasos (la animación de Omarchy 4.5, #16470). La barra y sus widgets
 conservan su aspecto. El panel de agentes es el de Omarchy 4.5 (límites por
-proveedor, varias cuentas), con su medidor por bloques.
+proveedor, varias cuentas), con su medidor por bloques. El símbolo ↻ indica
+cuánto falta para que se renueve cada cuota. Debajo de los medidores se
+muestran los reinicios de uso disponibles por cuenta y su vencimiento cuando
+el proveedor lo informa. Si se desconoce la cantidad, se omite esa línea.
 
 ### Módulos propios y clones
 

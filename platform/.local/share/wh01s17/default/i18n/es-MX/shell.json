@@ -18,15 +18,16 @@
   "agents.durationMinutes": "%1min",
   "agents.durationNow": "ahora",
   "agents.freeResets": {
-    "many": "%1 reinicios gratuitos",
-    "one": "%1 reinicio gratuito",
-    "other": "%1 reinicios gratuitos"
+    "many": "%1 reinicios de uso disponibles",
+    "one": "%1 reinicio de uso disponible",
+    "other": "%1 reinicios de uso disponibles"
   },
   "agents.freeResetsExpires": {
-    "many": "%1 reinicios gratuitos · el siguiente vence en %2",
-    "one": "%1 reinicio gratuito · el siguiente vence en %2",
-    "other": "%1 reinicios gratuitos · el siguiente vence en %2"
+    "many": "%1 reinicios de uso · uno vence en %2",
+    "one": "%1 reinicio de uso · vence en %2",
+    "other": "%1 reinicios de uso · uno vence en %2"
   },
+  "agents.noFreeResets": "Sin reinicios de uso disponibles",
   "agents.helpFireworksSignIn": "Configura %1, ejecuta %2 o inicia sesión en Fireworks en pi u opencode.",
   "agents.helpNotInPath": "No se encontró %1 en PATH",
   "agents.helpRunToAuthenticate": "Ejecuta %1 para autenticarte.",
