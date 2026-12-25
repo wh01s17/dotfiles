@@ -720,6 +720,12 @@ Después, `kitten ssh ryzen` abre la terminal en el HP, y `localhost:5173` y
 repite el comando `cliente` con la nueva. Para retirar el acceso, ejecuta
 `wh01s17-remove-security-sshd` en el HP.
 
+Claude Code no puede leer por SSH el portapapeles del Omen. Para adjuntar una
+captura, cópiala y presiona `Ctrl+Alt+V`:
+[`ssh-paste-image`](terminal/.local/bin/ssh-paste-image) la envía al HP y pega
+su ruta. Las imágenes quedan en `~/.cache/ssh-paste-image` del HP; las de más de
+una semana se borran al enviar otra.
+
 ## Mantenimiento del disco
 
 Btrfs reparte el disco en chunks de datos y de metadatos. Si los chunks de

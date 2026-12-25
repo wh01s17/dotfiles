@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Envía la imagen del portapapeles al HP y pega su ruta en la ventana de kitty.
+# Lo llama kitty.conf (Ctrl+Alt+V): Claude Code no puede leer por SSH el
+# portapapeles de este equipo, pero sí adjunta una imagen a partir de su ruta.
+# Uso: ssh-paste-image ID_VENTANA [HOST]
+set -euo pipefail
+
+window=${1:?falta el id de la ventana de kitty}
+host=${2:-ryzen}
+
+fail() {
+  notify-send -a kitty 'No se pegó la imagen' "$1" || true
+  printf '%s\n' "$1" >&2
+  exit 1
+}
+
+types=$(wl-paste --list-types 2>/dev/null) || types=""
+grep -qx 'image/png' <<<"$types" || fail 'No hay una captura en el portapapeles.'
+
+# The shared connection keeps repeated pastes fast and under the firewall's
+# limit of new connections. Images are private and expire after a week.
+# shellcheck disable=SC2016 # expands on the remote host
+remote='set -e; umask 077; dir=$HOME/.cache/ssh-paste-image; mkdir -p "$dir"
+find "$dir" -name "*.png" -mtime +7 -delete
+file=$(mktemp "$dir/captura-XXXXXX.png"); cat >"$file"; printf %s "$file"'
+path=$(wl-paste --type image/png |
+  ssh -o BatchMode=yes -o ConnectTimeout=5 -o ClearAllForwardings=yes \
+    -o ControlMaster=auto -o ControlPersist=600 \
+    -o "ControlPath=${XDG_RUNTIME_DIR:-$HOME/.ssh}/ssh-paste-%C" \
+    "$host" "sh -c '$remote'") || fail "No se pudo enviar la imagen a $host."
+[[ $path == /*.png ]] || fail "Respuesta inesperada de $host."
+
+kitten @ send-text --match "id:$window" --bracketed-paste=auto "$path"
