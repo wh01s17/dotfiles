@@ -626,6 +626,8 @@ configuración personal en
 - tabs con separadores Powerline, títulos truncados y colores de la paleta del
   tema (`color2` para la activa, `color8`/`color7` para las inactivas);
 - `Ctrl`+flechas para redimensionar paneles;
+- `Ctrl+Shift+Enter` y `Ctrl+Shift+T` abren ventana y pestaña en la misma
+  carpeta y, dentro de `kitten ssh`, en el mismo equipo remoto;
 - secuencias CSI-u distintas para `Shift+Enter` y `Alt+Shift+Enter`;
 - Zsh como shell, control remoto y socket por proceso para la integración de
   wh01s17.
@@ -694,6 +696,29 @@ Recarga la sesión después de editar:
 ```bash
 exec zsh
 ```
+
+## Desarrollo remoto en el HP
+
+[`remote-dev.sh`](installer/tools/remote-dev.sh) deja el HP como servidor de
+desarrollo y el Omen libre para transmitir. Con los dotfiles actualizados en
+ambos equipos:
+
+```bash
+~/dotfiles/installer/tools/remote-dev.sh servidor         # en el HP
+~/dotfiles/installer/tools/remote-dev.sh cliente IP_HP    # en el Omen
+```
+
+El primero activa SSH y muestra la IP, la huella y el comando exacto para el
+Omen. El segundo crea la clave, configura `ssh ryzen`, desactiva el acceso por
+contraseña, copia los repos de `~/workspace` que usan `@playwright/test` (con
+sus `.env` y cambios sin commit) e instala dependencias y navegadores. Para
+elegir otros repos, agrégalos al final del comando. Los que ya existen en el HP
+no se modifican: sólo reciben los `.env` que falten.
+
+Después, `kitten ssh ryzen` abre la terminal en el HP, y `localhost:5173` y
+`localhost:4173` del Omen muestran lo que se sirve allá. Si cambia la IP del HP,
+repite el comando `cliente` con la nueva. Para retirar el acceso, ejecuta
+`wh01s17-remove-security-sshd` en el HP.
 
 ## Mantenimiento del disco
 
