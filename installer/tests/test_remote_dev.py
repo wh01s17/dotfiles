@@ -8,7 +8,8 @@ import unittest
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'tools/remote-dev.sh'
 
-# Drops ssh's options and the host, then runs the command in the fake HP.
+# Drops ssh's options and the host, then runs the command in the fake HP. Its
+# /etc/ssh is fake too: on the real HP the hardening file already exists.
 FAKE_SSH = r'''#!/usr/bin/env bash
 while (($#)); do
   case $1 in
@@ -20,7 +21,8 @@ while (($#)); do
 done
 shift
 printf '%s\n' "$*" >>"$SSH_LOG"
-cd "$HP_HOME" && HOME=$HP_HOME exec bash -c "$*"
+command=$*
+cd "$HP_HOME" && HOME=$HP_HOME exec bash -c "${command//\/etc\/ssh/$HP_HOME/etc/ssh}"
 '''
 
 
@@ -38,7 +40,8 @@ class RemoteDevTest(unittest.TestCase):
         self.stub(stubs / 'ssh', FAKE_SSH)
         self.stub(stubs / 'zsh', '#!/bin/sh\nexit 0\n')
         self.stub(self.hp / '.local/share/wh01s17/bin/wh01s17-setup-security-sshd',
-                  '#!/bin/sh\nexit 0\n')
+                  '#!/bin/sh\nmkdir -p "$HOME/etc/ssh/sshd_config.d"\n'
+                  ': >"$HOME/etc/ssh/sshd_config.d/10-wh01s17-hardening.conf"\n')
         self.env = {**os.environ, 'HOME': str(self.omen), 'HP_HOME': str(self.hp),
                     'SSH_LOG': str(self.log), 'PATH': f"{stubs}:{os.environ['PATH']}"}
         self.web = self.repo('web', '{"devDependencies": {"@playwright/test": "1"}}')
@@ -78,7 +81,8 @@ class RemoteDevTest(unittest.TestCase):
                          'Include wh01s17-ryzen.conf\n\nHost otro\n    User x\n')
         self.assertIn('HostName 192.168.1.6',
                       (self.omen / '.ssh/wh01s17-ryzen.conf').read_text())
-        self.assertIn('wh01s17-setup-security-sshd --key=', self.log.read_text())
+        # Only the first run: the second one finds passwords already off.
+        self.assertEqual(self.log.read_text().count('wh01s17-setup-security-sshd --key='), 1)
         self.assertIn('remote-dev.sh preparar web', self.log.read_text())
 
     def test_existing_repo_only_receives_missing_env_files(self):
