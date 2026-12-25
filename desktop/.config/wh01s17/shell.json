@@ -108,6 +108,23 @@
           "volume": 0.7
         },
         {
+          "id": "stream-tema",
+          "type": "qml",
+          "source": "~/.config/wh01s17/bar/modules/StatusModule.qml",
+          "exec": "$HOME/.config/wh01s17/bar/scripts/stream-tema.sh print",
+          "interval": 15,
+          "panel": true,
+          "onRightClick": "$HOME/.config/wh01s17/bar/scripts/stream-tema.sh menu",
+          "classColors": {
+            "active": "#84c959",
+            "closed": "#748178",
+            "error": "#ff6b66"
+          },
+          "dimClasses": [
+            "closed"
+          ]
+        },
+        {
           "id": "firewall-status",
           "type": "qml",
           "source": "~/.config/wh01s17/bar/modules/StatusModule.qml",

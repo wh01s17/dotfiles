@@ -271,7 +271,7 @@ La barra se define en [`shell.json`](desktop/.config/wh01s17/shell.json). Usa wi
 | --- | --- |
 | Izquierda | Menú wh01s17, escritorios, rama del repositorio activo y panel CTF |
 | Centro | Indicadores, reloj con segundos, distribución de teclado, clima, Pomodoro y actualizaciones |
-| Derecha | Bandeja, metrónomo, firewall, unidades montadas, portapapeles, agentes, servicios, Bluetooth, red, audio, monitores, CPU y energía |
+| Derecha | Bandeja, metrónomo, tema del stream, firewall, unidades montadas, portapapeles, agentes, servicios, Bluetooth, red, audio, monitores, CPU y energía |
 
 El reloj `wh01s17.clock` es un clon persistente del widget oficial. Conserva
 su calendario y controles, pero usa precisión de segundos para que el formato
@@ -484,6 +484,24 @@ comandos de Zsh en [`docs/ctf.md`](docs/ctf.md).
 [`pomodoro.sh`](desktop/.config/wh01s17/bar/scripts/pomodoro.sh) ofrece cuatro
 sistemas de trabajo y descanso (equilibrado, clásico, enfoque profundo y
 ultradiano). Controles y estado en [`docs/pomodoro.md`](docs/pomodoro.md).
+
+## Tema del stream
+
+[`stream-tema.sh`](desktop/.config/wh01s17/bar/scripts/stream-tema.sh) muestra
+y cambia el tema de los overlays de
+[overlays-obs](https://github.com/wh01s17/overlays-obs) (`ctf`, `vibecoding`,
+`magic`…). Hace lo mismo que `!tema` en el chat: cambia el color y el título en
+OBS, y el título, la categoría y las etiquetas en Twitch.
+
+- clic izquierdo: abrir el panel y elegir con un botón;
+- clic derecho: elegir desde el menú, con teclado.
+
+La lista sale de `config.js`, así que un tema nuevo aparece solo. El módulo se
+atenúa con OBS cerrado: el tema elegido se aplica al abrirlo. Muestra el último
+tema elegido desde el PC; no se entera de los cambios hechos con `!tema`.
+
+Busca el repo en `~/workspace/overlays-obs`; `OVERLAYS_OBS_DIR` permite usar
+otra ruta. Si no existe, el módulo queda oculto.
 
 ## Clima
 
