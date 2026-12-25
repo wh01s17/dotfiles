@@ -333,6 +333,11 @@ export EDITOR=nvim
 [[ -r "$HOME/.config/wh01s17/bar/scripts/git-branch-hook.zsh" ]] && \
   source "$HOME/.config/wh01s17/bar/scripts/git-branch-hook.zsh"
 
+# The desktop session already sets this through uwsm; SSH logins do not. Goes
+# before the next line because it also appends mise's shims.
+[[ -r "$HOME/.local/share/wh01s17/default/bash/env-bootstrap" ]] && \
+  source "$HOME/.local/share/wh01s17/default/bash/env-bootstrap"
+
 export PATH="$(echo "$PATH" | tr ':' '\n' | grep -v "$HOME/.local/share/mise/shims" | paste -sd ':' -)"
 
 # NVM: the default Node goes straight onto PATH and nvm itself loads on first
