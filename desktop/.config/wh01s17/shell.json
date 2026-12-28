@@ -100,6 +100,15 @@
           "id": "core.tray"
         },
         {
+          "id": "evo8-mixer",
+          "type": "qml",
+          "source": "~/.config/wh01s17/bar/modules/StatusModule.qml",
+          "exec": "$HOME/.config/wh01s17/bar/scripts/evo8-mixer.sh print",
+          "interval": 3600,
+          "tooltip": "Mezclador EVO 8",
+          "onClick": "$HOME/.config/wh01s17/bar/scripts/evo8-mixer.sh open"
+        },
+        {
           "id": "wh01s17.metronome",
           "accent": false,
           "beats": 4,
