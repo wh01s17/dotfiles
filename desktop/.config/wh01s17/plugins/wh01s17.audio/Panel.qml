@@ -159,6 +159,15 @@ Panel {
     if (!volumeSinkProc.running) volumeSinkProc.running = true
   }
 
+  // What a double-click on a slider goes back to: WirePlumber's defaults for a
+  // new device or app. The EVO's level is set on its own knob, so it stays at 100%.
+  readonly property real standardOutputVolume:
+    String(volumeSink && volumeSink.name || "").indexOf("Audient_EVO8") >= 0 ? 1 : 0.4
+  readonly property real standardVolume: 1
+
+  // The wheel moves a slider only when there is nothing to scroll.
+  readonly property bool panelScrolls: panelColumn.implicitHeight > scrollArea.height
+
   readonly property real outputVolume: volumeSink && volumeSink.audio ? volumeSink.audio.volume : 0
   readonly property bool outputMuted: volumeSink && volumeSink.audio ? volumeSink.audio.muted : false
   readonly property real inputVolume: source && source.audio ? source.audio.volume : 0
@@ -203,7 +212,6 @@ Panel {
     if (section === "output") return displayAudioSinks.length
     if (section === "input") return displayAudioSources.length
     if (section === "streams") return displayAudioStreams.length
-    if (section === "mixer") return 1
     return 0
   }
 
@@ -211,7 +219,6 @@ Panel {
     if (section === "output") return true
     if (section === "input") return displayAudioSources.length > 0 || !!source
     if (section === "streams") return displayAudioStreams.length > 0
-    if (section === "mixer") return mixerAvailable
     return false
   }
 
@@ -228,7 +235,6 @@ Panel {
     if (sectionVisible("output")) list.push("output")
     if (sectionVisible("input")) list.push("input")
     if (sectionVisible("streams")) list.push("streams")
-    if (sectionVisible("mixer")) list.push("mixer")
     return list
   }
 
@@ -320,7 +326,6 @@ Panel {
       if (src) setDefaultSource(src)
       return
     }
-    if (focusSection === "mixer") { openMixer(); return }
     if (focusSection === "streams" && selectedIndex >= 0) {
       var st = nodeFor(displayAudioStreams[selectedIndex])
       if (st && st.audio) st.audio.muted = !st.audio.muted
@@ -514,26 +519,6 @@ Panel {
         String(node.name)
       ])
     }
-  }
-
-  // The mixer window and the Mezcla routing come from evo8-linux
-  // (pipx install "evo8-linux[gui,usb]" && evoctl setup;
-  // https://github.com/wh01s17/evo8-linux): `evo8-mixer` is the window,
-  // `evoctl` the CLI. The row only shows when the window is installed.
-  property bool mixerAvailable: false
-
-  Process {
-    running: true
-    command: ["sh", "-c", "command -v evo8-mixer"]
-    onExited: function(code) { root.mixerAvailable = code === 0 }
-  }
-
-  // evo8-mixer keeps one window: launching it again raises the running one.
-  // Focusing it afterwards also switches to the workspace it is on.
-  function openMixer() {
-    Quickshell.execDetached(["sh", "-c",
-      "evo8-mixer & sleep 0.5; hyprctl dispatch 'hl.dsp.focus({ window = \"class:^evo8-mixer$\" })' >/dev/null 2>&1"])
-    close()
   }
 
   // PipeWire resets the Mezcla gains to the config's values whenever it
@@ -929,6 +914,8 @@ Panel {
                 maximum: 1
                 step: 0.05
                 value: root.outputVolume
+                standard: root.standardOutputVolume
+                wheelEnabled: !root.panelScrolls
                 opacity: root.outputMuted ? 0.5 : 1.0
                 enabled: !!root.sink
 
@@ -1022,6 +1009,8 @@ Panel {
                   maximum: 1
                   step: 0.05
                   value: root.inputVolume
+                  standard: root.standardVolume
+                  wheelEnabled: !root.panelScrolls
                   opacity: root.inputMuted ? 0.5 : 1.0
                   enabled: !!root.source
 
@@ -1106,65 +1095,6 @@ Panel {
             }
           }
 
-          // ---- Mixer window ----
-          PanelSeparator {
-            visible: root.mixerAvailable
-            foreground: root.bar.foreground
-          }
-
-          CursorSurface {
-            id: mixerRow
-            visible: root.mixerAvailable
-            width: parent.width
-            implicitHeight: mixerInner.implicitHeight + Style.spacing.xl
-            hasCursor: root.cursorActive && root.focusSection === "mixer"
-            onHasCursorChanged: if (hasCursor) root.ensureCursorVisible(mixerRow)
-            foreground: root.bar.foreground
-            fill: root.hoverFill
-            currentFill: root.selectedFill
-
-            Row {
-              id: mixerInner
-              anchors.left: parent.left
-              anchors.right: parent.right
-              anchors.verticalCenter: parent.verticalCenter
-              anchors.leftMargin: Style.space(6)
-              anchors.rightMargin: Style.space(6)
-              spacing: Style.space(8)
-
-              Text {
-                textFormat: Text.PlainText
-                text: "󰘮"
-                color: root.bar.foreground
-                font.family: root.bar.fontFamily
-                font.pixelSize: Style.font.title
-                width: Style.space(22)
-                horizontalAlignment: Text.AlignHCenter
-                anchors.verticalCenter: parent.verticalCenter
-              }
-
-              Text {
-                textFormat: Text.PlainText
-                text: "Abrir mezclador"
-                color: root.bar.foreground
-                font.family: root.bar.fontFamily
-                font.pixelSize: Style.font.body
-                anchors.verticalCenter: parent.verticalCenter
-              }
-            }
-
-            MouseArea {
-              anchors.fill: parent
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onContainsMouseChanged: if (containsMouse) {
-                root.cursorActive = true
-                root.focusSection = "mixer"
-                root.selectedIndex = 0
-              }
-              onClicked: root.openMixer()
-            }
-          }
         }
       }
     }
@@ -1386,6 +1316,8 @@ Panel {
         maximum: 1.5
         step: 0.05
         value: streamRow.streamVolume
+        standard: root.standardVolume
+        wheelEnabled: !root.panelScrolls
         opacity: streamRow.streamMuted ? 0.5 : 1.0
 
         onMoved: function(v) {

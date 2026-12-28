@@ -330,7 +330,7 @@ distribución. Todos se declaran en `shell.json` y sus metadatos viven en el
 | Módulo | Base o función | Adición destacada |
 | --- | --- | --- |
 | `wh01s17.clock` | `core.clock` | Segundos, semana ISO y progreso anual/vital persistente |
-| `wh01s17.audio` | `core.audio` | Salidas, entradas y mezclador por aplicación navegables |
+| `wh01s17.audio` | `core.audio` | Salidas, entradas y mezclador por aplicación navegables. Doble clic en un volumen lo devuelve a su valor predeterminado (100%; 40% en las salidas que no son la EVO 8). Si el panel no cabe entero, la rueda siempre lo desplaza |
 | `wh01s17.bluetooth` | `core.bluetooth` | Conexión, olvido de dispositivos, reescaneo manual (botón o `r`) y selección de salida Bluetooth |
 | `wh01s17.network` | `core.network` | Wi-Fi, reescaneo manual de redes, DNS, bandas, QR, prueba de velocidad y métricas de enlace |
 | `wh01s17.monitor` | `core.monitor` | Escala persistente por salida y tooltip con resolución/escala |
@@ -800,6 +800,7 @@ el uso diario:
 | [`manifest.json`](desktop/.config/wh01s17/plugins/wh01s17.clock/manifest.json) | Declara el reloj como plugin de barra clonado de `core.clock` |
 | `wh01s17.{audio,bluetooth,network,power}/` | Clones de los paneles oficiales con sus modelos y controles ampliados |
 | [`wh01s17.metronome/`](desktop/.config/wh01s17/plugins/wh01s17.metronome/) | Widget, núcleo compartido, dial, modelo y motor PCM del metrónomo |
+| `bar/scripts/evo8-mixer.sh` | Ícono junto a la bandeja que abre el mezclador de [evo8-linux](https://github.com/wh01s17/evo8-linux); no aparece si no está instalado |
 | `bar/scripts/{firewall-status,git-branch,mounted-devices,system-usage}.sh` | Indicadores de seguridad, repositorio, medios extraíbles y actividad |
 | `wh01s17.monitor/Panel.qml` | Clon de `core.monitor` que recarga el perfil tras cambiar una escala |
 | `wh01s17.clock/BarWidget.qml` | Etiqueta, precisión por segundo, clics e IPC del reloj |

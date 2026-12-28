@@ -25,6 +25,13 @@ Item {
   property int tickCount: 0
   property color tickColor: bar ? bar.background : Colors.background
 
+  // Double-click returns to this value; NaN (the default) disables it.
+  property real standard: NaN
+
+  // Off inside a panel that has to scroll: the wheel goes through to it instead
+  // of moving whichever slider passes under the pointer.
+  property bool wheelEnabled: true
+
   onValueChanged: if (!dragging) liveValue = value
 
   signal moved(real value)
@@ -148,6 +155,14 @@ Item {
     onClicked: function(mouse) {
       if (mouse.button === Qt.RightButton) root.rightClicked()
     }
+    // Replaces the second click's onClicked, so a fast right-click still counts.
+    onDoubleClicked: function(mouse) {
+      if (mouse.button === Qt.RightButton) { root.rightClicked(); return }
+      if (isNaN(root.standard)) return
+      root.dragging = false
+      root.liveValue = root.standard
+      root.moved(root.standard)
+    }
     onPositionChanged: function(mouse) {
       if (!root.dragging) return
       var next = valueFromX(mouse.x)
@@ -161,6 +176,7 @@ Item {
       root.liveValue = root.value
     }
     onWheel: function(wheel) {
+      if (!root.wheelEnabled) { wheel.accepted = false; return }
       var delta = wheel.angleDelta.y > 0 ? root.step : -root.step
       var next = Math.max(root.minimum, Math.min(root.maximum, root.liveValue + delta))
       if (root.integer) next = Math.round(next)
