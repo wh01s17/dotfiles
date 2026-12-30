@@ -44,9 +44,10 @@ del equipo y configura paquetes, servicios y archivos de sistema.
 ~/dotfiles/update.sh
 ```
 
-Actualiza Git con `--ff-only`, aplica los enlaces, comprueba la configuración
-y activa la sincronización automática. En instalaciones anteriores también
-redirige los enlaces de `.arch-build` y elimina esa copia tras completar las
+Actualiza Git con `--ff-only`, aplica los enlaces, comprueba la configuración,
+activa la sincronización automática y revisa las copias del instalador.
+En instalaciones anteriores también redirige los enlaces de `.arch-build`
+y elimina esa copia tras completar las
 comprobaciones. Conserva los perfiles locales y no ejecuta etapas de disco,
 cifrado ni instalación de paquetes.
 
@@ -62,6 +63,21 @@ La primera vez, para obtener el actualizador en otro equipo:
 ```bash
 git -C ~/dotfiles pull --ff-only && ~/dotfiles/update.sh --local
 ```
+
+### Copias del instalador
+
+Tras pasar las comprobaciones, tanto `update.sh` como `update.sh --local`
+revisan los archivos que `stage_seed` copia desde `config/` y `nvim/config/`
+del runtime a `~/.config`. La primera vez, una copia se actualiza si coincide
+exactamente con una versión de esa misma ruta en el historial local de Git.
+Después se compara con la última plantilla revisada. Sus huellas se guardan
+en `~/.local/state/dotfiles-sync/seed.json` o bajo `$XDG_STATE_HOME` si está definido.
+
+Si la copia es diferente, el actualizador la conserva y muestra ambas rutas
+para que puedas comparar los cambios. El aviso aparece la primera vez y
+cuando cambia la plantilla. Se omiten los enlaces, los archivos ausentes
+y el estado de las aplicaciones, como `lazy-lock.json` y `lazyvim.json`.
+El timer de sincronización solo gestiona los enlaces y la sesión de escritorio.
 
 ## Sincronización automática
 

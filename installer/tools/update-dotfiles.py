@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Update the checkout, migrate old links, and apply the desktop configuration."""
+"""Actualiza los dotfiles, sus enlaces y las copias del instalador sin personalizar."""
 import argparse
 import fcntl
+import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -15,6 +18,11 @@ PACKAGES = ('desktop', 'terminal', 'maintenance', 'platform', 'apps')
 SHELL_SOURCES = ('platform/.local/share/wh01s17/shell/', 'desktop/.config/wh01s17/plugins/',
                  'desktop/.config/wh01s17/bar/', 'desktop/.config/wh01s17/shell.json')
 LOCK_EXPLORER = 'io.github.sirjul1337.lock-explorer'
+RUNTIME = Path('platform/.local/share/wh01s17')
+# Mismo destino que stage_seed en install.sh. Las aplicaciones gestionan su estado.
+SEED_DIRS = {RUNTIME / 'config': Path('.'), RUNTIME / 'nvim/config': Path('nvim')}
+SKIP_COPIES = {'autostart/org.fcitx.Fcitx5.desktop', 'chromium/Default/Preferences',
+               'nvim/lazy-lock.json', 'nvim/lazyvim.json'}
 
 
 def run(*args, **kwargs):
@@ -85,6 +93,83 @@ def apply_configuration(root, home):
         shutil.rmtree(build)
 
 
+def seed_copies(root, home):
+    """Solo copias existentes de plantillas versionadas, sin atravesar enlaces."""
+    for directory, prefix in SEED_DIRS.items():
+        files = run('git', '-C', root, 'ls-files', '-z', '--', directory, capture_output=True)
+        for name in os.fsdecode(files.stdout).split('\0'):
+            if not name:
+                continue
+            relative = prefix / Path(name).relative_to(directory)
+            if relative.parts[0] == 'fcitx5' or str(relative) in SKIP_COPIES:
+                continue
+            source, target = root / name, home / '.config' / relative
+            if not source.is_file() or source.resolve() != source:
+                continue
+            if not target.is_file() or target.resolve() != target or target.stat().st_nlink != 1:
+                continue
+            yield source, target
+
+
+def matches_seed_history(root, source, content):
+    """Reconoce instalaciones anteriores incluso después de un pull manual."""
+    name = source.relative_to(root)
+    history = run('git', '-C', root, 'log', '--first-parent', '--format=%H',
+                  '--diff-filter=AM', '--', name, capture_output=True, text=True)
+    for commit in history.stdout.splitlines():
+        if run('git', '-C', root, 'show', f'{commit}:{name}', capture_output=True).stdout == content:
+            return True
+    return False
+
+
+def replace_copy(path, content, original=None):
+    """Publica en el mismo directorio y conserva los permisos de la copia."""
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
+        pending = Path(temporary.name)
+        try:
+            temporary.write(content)
+            temporary.flush()
+            if original is not None:
+                current = path.lstat()
+                if (path.resolve() != path or not os.path.samestat(current, original)
+                        or current.st_ctime_ns != original.st_ctime_ns):
+                    raise RuntimeError(f'La copia cambió durante la actualización: {path}')
+                pending.chmod(stat.S_IMODE(original.st_mode))
+            pending.replace(path)
+        finally:
+            pending.unlink(missing_ok=True)
+
+
+def update_seed_copies(root, home, state):
+    """Compara cada copia con la última plantilla vista, nunca con otras rutas."""
+    manifest = state / 'seed.json'
+    previous = json.loads(manifest.read_text()) if manifest.exists() else {}
+    if not isinstance(previous, dict):
+        raise ValueError(f'Registro de plantillas inválido: {manifest}')
+    seen = {}
+    for source, target in seed_copies(root, home):
+        key = str(source.relative_to(root))
+        template = source.read_bytes()
+        seen[key] = hashlib.sha256(template).hexdigest()
+        if previous.get(key) == seen[key]:
+            continue
+        original = target.lstat()
+        local = target.read_bytes()
+        if local == template:
+            continue
+        if key in previous:
+            intact = hashlib.sha256(local).hexdigest() == previous[key]
+        else:
+            intact = matches_seed_history(root, source, local)
+        if intact:
+            replace_copy(target, template, original)
+            print(f'Copia actualizada: {target}')
+        else:
+            print(f'Aviso: se conserva la copia local {target}. Compara con {source}.', file=sys.stderr)
+    if seen != previous:
+        replace_copy(manifest, (json.dumps(seen, indent=2, sort_keys=True) + '\n').encode())
+
+
 def retire_lock_explorer(home):
     """Remove the third-party lock-explorer that wh01s17.lock replaced.
 
@@ -149,7 +234,7 @@ def restart_shell(root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--local', action='store_true', help='apply the current checkout without pulling')
+    parser.add_argument('--local', action='store_true', help='aplica los archivos locales sin ejecutar git pull')
     # Set by the updater when a pull changed this very script: the new copy
     # runs with --local and still knows where the update started.
     parser.add_argument('--since', help=argparse.SUPPRESS)
@@ -187,6 +272,7 @@ def main():
                              + (['--since', before] if before else []))
             print('Aplicando la configuración…', flush=True)
             apply_configuration(root, Path.home())
+            update_seed_copies(root, Path.home(), state)
             for path in retire_lock_explorer(Path.home()):
                 print(f'Retirado (lock-explorer): {path}', flush=True)
         except (subprocess.CalledProcessError, OSError, ValueError, RuntimeError) as error:
