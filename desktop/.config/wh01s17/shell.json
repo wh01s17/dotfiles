@@ -112,7 +112,7 @@
           "id": "wh01s17.metronome",
           "accent": false,
           "beats": 4,
-          "bpm": 60,
+          "bpm": 100,
           "subdivision": "1/4",
           "volume": 0.7
         },
@@ -190,29 +190,75 @@
         {
           "id": "core.agents",
           "providers": {
-            "claude": { "enabled": true },
-            "codex": { "enabled": true },
-            "grok": { "enabled": false },
-            "kimi": { "enabled": false },
-            "cursor": { "enabled": false },
-            "grokbot": { "enabled": false },
-            "copilot": { "enabled": false },
-            "muse": { "enabled": false },
-            "agy": { "enabled": false },
-            "kimchi": { "enabled": false },
-            "hermes": { "enabled": false },
-            "devin": { "enabled": false },
-            "vibe": { "enabled": false },
-            "qwen": { "enabled": false },
-            "opencode": { "enabled": false },
-            "zai": { "enabled": false },
-            "ollama": { "enabled": false },
-            "minimax": { "enabled": false },
-            "openrouter": { "enabled": false },
-            "deepseek": { "enabled": false },
-            "fireworks": { "enabled": false },
-            "synthetic": { "enabled": false },
-            "local": { "enabled": false }
+            "claude": {
+              "enabled": true
+            },
+            "codex": {
+              "enabled": true
+            },
+            "grok": {
+              "enabled": false
+            },
+            "kimi": {
+              "enabled": false
+            },
+            "cursor": {
+              "enabled": false
+            },
+            "grokbot": {
+              "enabled": false
+            },
+            "copilot": {
+              "enabled": false
+            },
+            "muse": {
+              "enabled": false
+            },
+            "agy": {
+              "enabled": false
+            },
+            "kimchi": {
+              "enabled": false
+            },
+            "hermes": {
+              "enabled": false
+            },
+            "devin": {
+              "enabled": false
+            },
+            "vibe": {
+              "enabled": false
+            },
+            "qwen": {
+              "enabled": false
+            },
+            "opencode": {
+              "enabled": false
+            },
+            "zai": {
+              "enabled": false
+            },
+            "ollama": {
+              "enabled": false
+            },
+            "minimax": {
+              "enabled": false
+            },
+            "openrouter": {
+              "enabled": false
+            },
+            "deepseek": {
+              "enabled": false
+            },
+            "fireworks": {
+              "enabled": false
+            },
+            "synthetic": {
+              "enabled": false
+            },
+            "local": {
+              "enabled": false
+            }
           }
         },
         {
