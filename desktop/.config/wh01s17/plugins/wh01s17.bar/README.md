@@ -69,7 +69,7 @@ Example `shell.json` (bar subtree only shown):
 | `core.tailscale` | Tailscale status, connection switcher, machine browser, and copy actions | left = popup · right = toggle · middle = refresh |
 | `core.agents` | AI coding agent limits with pace, today, last week, and all-time model breakdown | left = panel · right = launch agent · middle = next subscription |
 | `core.power` | Battery/AC icon + popup with battery stats, power profiles, and system info | left = popup · right = toggle percentage |
-| `core.bluetooth` | Bluetooth icon + popup with device list, rescan button (`r`), connect/disconnect, battery | left = popup · right = toggle radio |
+| `core.bluetooth` | Bluetooth icon + popup with device list, visibility (`v`), adapter restart, rescan button (`r`), connect/disconnect, per-device details, battery | left = popup · right = toggle radio |
 | `core.monitor` | Brightness and laptop display controls | left = popup |
 
 The `core.indicators` widget loads individual bar indicators from `indicators/`. Omit `items` (or set it to an empty array) to show all indicators in the default order, or set `items` to a subset such as `["Dnd", "Reminder", "NightLight"]`. Set `alwaysShow` to `true` to keep inactive indicators visible instead of revealing them only on hover. Multiple `core.indicators` instances are allowed, so different sections can show different subsets.

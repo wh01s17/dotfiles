@@ -347,7 +347,7 @@ distribución. Todos se declaran en `shell.json` y sus metadatos viven en el
 | --- | --- | --- |
 | `wh01s17.clock` | `core.clock` | Segundos, semana ISO y progreso anual/vital persistente |
 | `wh01s17.audio` | `core.audio` | Salidas, entradas y mezclador por aplicación navegables. Doble clic en un volumen lo devuelve a su valor predeterminado (100%; 40% en las salidas que no son la EVO 8). Si el panel no cabe entero, la rueda siempre lo desplaza |
-| `wh01s17.bluetooth` | `core.bluetooth` | Conexión, olvido de dispositivos, reescaneo manual (botón o `r`) y selección de salida Bluetooth |
+| `wh01s17.bluetooth` | `core.bluetooth` | Conexión con el motivo de cada fallo, visibilidad por 3 minutos para emparejar desde el teléfono (botón o `v`), reinicio del adaptador y aviso si parece colgado, detalles por dispositivo (confianza, estado de teclado/mouse, emparejar de nuevo), reescaneo manual (botón o `r`) y selección de salida Bluetooth |
 | `wh01s17.network` | `core.network` | Wi-Fi, reescaneo manual de redes, DNS, bandas, QR, prueba de velocidad y métricas de enlace |
 | `wh01s17.monitor` | `core.monitor` | Escala persistente por salida y tooltip con resolución/escala |
 | `wh01s17.power` | `core.power` | Batería como cinco corazones 8-bit (medios incluidos; rojos en batería, verdes enchufado), perfiles de energía y estadísticas del sistema |

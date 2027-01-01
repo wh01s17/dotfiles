@@ -31,6 +31,45 @@ Panel {
   property bool owesDiscoveryStop: false
   readonly property var devices: Bluetooth.devices ? Bluetooth.devices.values : []
   readonly property var pipewireNodes: Pipewire.nodes ? Pipewire.nodes.values : []
+
+  // Address -> exit code of the last pair or connect that failed.
+  property var failures: ({})
+  readonly property bool connecting: Model.hasAction(pendingActions, "connecting")
+
+  // An inquiry keeps the radio from answering phones that look for this
+  // machine, and from paging the device being connected, so the scan gives way
+  // to both.
+  readonly property bool visibleToOthers: !!adapter && adapter.enabled && adapter.discoverable
+  readonly property bool scanWanted: opened && !!adapter && adapter.enabled && !visibleToOthers && !connecting
+
+  // When the current visibility ends, or 0 when something else started it.
+  property double visibleUntil: 0
+  property double now: 0
+  // Set on the instance whose button made the adapter visible. bt-agent accepts
+  // every pairing in that window, so that instance reports what came in.
+  property bool watchingPairings: false
+  property var pairedBefore: []
+  readonly property var pairedNow: Model.pairedAddresses(devices)
+  property string newDeviceAddress: ""
+  // { address, label, fromDevice, trusted } between forgetting a device to pair
+  // it again and the new pairing.
+  property var repairing: null
+  property bool repairReady: false
+
+  property string expandedAddress: ""
+  property var deviceStatus: null
+
+  // "reset", or the address about to be paired again: both drop connections
+  // and ask for a second click.
+  property string confirming: ""
+  readonly property bool resetting: resetProc.running
+  property bool resetFailed: false
+
+  // Seconds scanning without hearing a single device. An adapter whose firmware
+  // hung stays there forever while it still reports itself powered.
+  property int silentSeconds: 0
+  readonly property bool seemsStuck: silentSeconds >= 20
+
   property var pendingAudioOutputDevice: null
   property int pendingAudioOutputAttempts: 0
 
@@ -76,6 +115,7 @@ Panel {
   readonly property bool rotatingPhrases: adapter && adapter.enabled
   readonly property string heroStatusText: {
     if (!adapter) return "No adapter"
+    if (resetting) return "Restarting adapter"
     if (!adapter.enabled) return "Turned Off"
     return activePhrases[phraseIndex % activePhrases.length]
   }
@@ -89,7 +129,11 @@ Panel {
   // guaranteeing one highlight on screen.
   property string focusSection: "connected"
   property int selectedIndex: 0
-  property bool actionFocused: false
+  // Action under the cursor in the selected row, walked with h/l: -1 is the
+  // row itself, then details and forget, and trust and pair again while the
+  // details are open.
+  property int rowAction: -1
+  readonly property bool actionFocused: rowAction >= 0
   property bool cursorActive: false
 
   // Stable identity for the focused device. Devices move between sections as
@@ -110,6 +154,10 @@ Panel {
   readonly property int toggleHeaderIndex: canRescan ? 1 : 0
   readonly property bool rescanHeaderHasCursor: cursorActive && focusSection === "header" && headerIndex === rescanHeaderIndex
   readonly property bool headerHasCursor: cursorActive && focusSection === "header" && headerIndex === toggleHeaderIndex
+
+  // "tools" is the other virtual section: visibility and adapter reset.
+  property int toolIndex: 0
+  readonly property bool toolsAvailable: !!adapter && adapter.enabled && !resetting
   readonly property string toggleHint: root.adapter && root.adapter.enabled ? "Turn Bluetooth off" : "Turn Bluetooth on"
 
   readonly property color hoverFill: bar
@@ -129,13 +177,16 @@ Panel {
   function sectionVisible(section) {
     if (section === "connected") return connectedDevices.length > 0
     if (section === "known") return knownDevices.length > 0
-    if (section === "discovered") return adapter && adapter.discovering && discoveredDevices.length > 0
+    if (section === "discovered") return showDiscovered && discoveredDevices.length > 0
     return false
   }
 
   readonly property var visibleSections: {
-    return Model.visibleSections(deviceGroups, adapter && adapter.discovering)
+    return Model.visibleSections(deviceGroups, showDiscovered)
   }
+
+  // Connecting pauses the scan, and must not take the row away with it.
+  readonly property bool showDiscovered: !!adapter && (adapter.discovering || connecting)
 
   function devicesForSection(section) {
     return Model.sectionDevices(deviceGroups, section)
@@ -169,8 +220,10 @@ Panel {
   // dangle mid-incubation. `devices` is already the raw device array (see the
   // property declaration), so it is iterated directly.
   function deviceFor(row) {
-    if (!row || !row.dev) return null
-    var addr = row.dev.address || ""
+    return row && row.dev ? deviceByAddress(row.dev.address || "") : null
+  }
+
+  function deviceByAddress(addr) {
     var devs = devices || []
     for (var i = 0; i < devs.length; i++) {
       if ((devs[i].address || "") === addr) return devs[i]
@@ -278,8 +331,162 @@ Panel {
 
   function runDeviceAction(device, action, pending) {
     if (!device || !device.address) return
+    setFailure(device.address, 0)
     setPendingAction(device.address, pending)
-    Quickshell.execDetached(deviceCommand(action, device.address))
+    var process = actionProcess.createObject(root, { action: action, address: device.address })
+    process.running = true
+  }
+
+  function setFailure(address, code) {
+    failures = Model.withPendingAction(failures, address, code)
+  }
+
+  // Success is left to syncPendingActions, which waits for BlueZ to report it.
+  function finishDeviceAction(action, address, code) {
+    if (action === "forget") {
+      if (!repairing || repairing.address !== address) return
+      if (code === 0) startRepair()
+      else repairing = null
+      return
+    }
+    if (code === 0) return
+    setPendingAction(address, "")
+    var device = deviceByAddress(address)
+    if (!device || !device.connected) setFailure(address, code)
+  }
+
+  function runRowAction(device, action) {
+    if (!device) return
+    if (action === 0) expandedAddress = expandedAddress === device.address ? "" : device.address
+    else if (action === 1) forgetDevice(device)
+    else if (action === 2) device.trusted = !device.trusted
+    else if (action === 3) repairDevice(device)
+  }
+
+  function confirmed(key) {
+    var again = confirming === key
+    confirming = again ? "" : key
+    if (!again) confirmTimeout.restart()
+    return again
+  }
+
+  function setVisibility(on) {
+    if (!adapter || !adapter.enabled) return
+    if (!on) { adapter.discoverable = false; return }
+    newDeviceAddress = ""
+    pairedBefore = pairedNow
+    watchingPairings = true
+    if (!adapter.pairable) adapter.pairable = true
+    if (adapter.discovering) { owesDiscoveryStop = true; adapter.discovering = false }
+    adapter.discoverable = true
+  }
+
+  function toggleVisibility() {
+    if (toolsAvailable) setVisibility(!visibleToOthers)
+  }
+
+  function resetAdapter() {
+    if (!toolsAvailable) return
+    if (connectedDevices.length > 0 && !confirmed("reset")) return
+    resetFailed = false
+    silentSeconds = 0
+    failures = ({})
+    resetProc.running = true
+  }
+
+  // Forget, then wait for the new pairing: a phone finds this machine, anything
+  // else has to show up in the scan.
+  function repairDevice(device) {
+    if (!device || !device.address || !confirmed(device.address)) return
+    repairReady = false
+    repairing = {
+      address: device.address,
+      label: deviceLabel(device) || device.address,
+      fromDevice: Model.pairsFromDevice(device.icon),
+      trusted: !!device.trusted
+    }
+    expandedAddress = ""
+    forgetDevice(device)
+  }
+
+  function startRepair() {
+    repairReady = true
+    if (repairing.fromDevice) setVisibility(true)
+  }
+
+  function cancelRepair() {
+    if (repairing && repairing.fromDevice) setVisibility(false)
+    repairing = null
+  }
+
+  onPairedNowChanged: {
+    var added = Model.difference(pairedNow, pairedBefore)
+    pairedBefore = pairedNow
+    for (var i = 0; i < added.length; i++) reportPairing(added[i])
+  }
+
+  function reportPairing(address) {
+    var expected = repairing && repairing.address === address
+    var wasTrusted = expected && repairing.trusted
+    if (expected) repairing = null
+    if (!watchingPairings) return
+
+    // One pairing per window: nobody else gets in on the same one.
+    watchingPairings = false
+    setVisibility(false)
+    var device = deviceByAddress(address)
+    if (wasTrusted && device) { device.trusted = true; return }
+    newDeviceAddress = address
+    if (!opened && !openSibling())
+      Quickshell.execDetached(["wh01s17-notification-send", "-g", "󰂯", "Bluetooth: new device paired",
+        (deviceLabel(device) || address) + ". Open the Bluetooth panel to trust or remove it."])
+  }
+
+  function answerNewDevice(trust) {
+    var device = deviceByAddress(newDeviceAddress)
+    newDeviceAddress = ""
+    if (!device) return
+    if (trust) device.trusted = true
+    else forgetDevice(device)
+  }
+
+  function refreshDeviceStatus() {
+    if (expandedAddress === "" || statusProc.running) return
+    statusProc.command = deviceCommand("status", expandedAddress)
+    statusProc.running = true
+  }
+
+  onExpandedAddressChanged: {
+    deviceStatus = null
+    if (rowAction > 1) rowAction = -1
+  }
+
+  onVisibleToOthersChanged: {
+    now = Date.now()
+    visibleUntil = visibleToOthers && adapter.discoverableTimeout > 0
+      ? now + adapter.discoverableTimeout * 1000 : 0
+    if (!visibleToOthers && repairing && repairing.fromDevice && repairReady) repairing = null
+  }
+
+  // One line at a time, the most pressing first.
+  readonly property var notice: {
+    if (newDeviceAddress !== "")
+      return { kind: "new", text: "“" + (deviceLabel(deviceByAddress(newDeviceAddress)) || newDeviceAddress)
+        + "” just paired with this computer. Was it you?" }
+    if (resetting) return { kind: "busy", text: "Restarting the adapter…" }
+    if (resetFailed) return { kind: "stuck", text: "The adapter did not come back. Shut the computer down completely and turn it on again." }
+    if (visibleToOthers) {
+      var lines = "Visible as “" + adapter.name + "”"
+        + (visibleUntil > 0 ? " · " + Model.remainingText(visibleUntil - now) : "")
+      if (repairing) lines += "\nOn “" + repairing.label + "”: forget “" + adapter.name
+        + "”, open the app you want to use (keyboard, for example) and pair from there."
+      else lines += "\nLook for it on the other device. Whoever pairs first gets in."
+      return { kind: "visible", text: lines }
+    }
+    if (repairing && repairReady && !repairing.fromDevice)
+      return { kind: "repair", text: "Put “" + repairing.label + "” in pairing mode, then pick it under AVAILABLE." }
+    if (seemsStuck) return { kind: "stuck", text: "No device heard so far. If there are some nearby, the adapter may be stuck." }
+    return null
   }
 
   function connectDevice(device) {
@@ -298,6 +505,7 @@ Panel {
 
   function forgetDevice(device) {
     if (!device || !device.address) return
+    if (expandedAddress === device.address) expandedAddress = ""
     runDeviceAction(device, "forget", "forgetting")
   }
 
@@ -316,6 +524,8 @@ Panel {
           break
         }
       }
+
+      if (found && found.connected && failures[address]) setFailure(address, 0)
 
       var finishedConnecting = action === "connecting" && found && found.connected
       if (finishedConnecting
@@ -336,42 +546,60 @@ Panel {
     var sections = visibleSections
     if (focusSection === "header") {
       headerIndex = toggleHeaderIndex
+      if (delta > 0 && toolsAvailable) { focusSection = "tools"; toolIndex = 0; return }
+    }
+    if (focusSection === "header" || focusSection === "tools") {
       if (delta > 0 && sections && sections.length > 0) {
-        focusSection = sections[0]; selectedIndex = 0; actionFocused = false
+        focusSection = sections[0]; selectedIndex = 0; rowAction = -1
+      } else if (delta < 0) {
+        focusSection = "header"; headerIndex = toggleHeaderIndex
       }
       return
     }
-    if (!sections || sections.length === 0) { focusSection = "header"; headerIndex = toggleHeaderIndex; actionFocused = false; return }
+    if (!sections || sections.length === 0) { focusSection = "header"; headerIndex = toggleHeaderIndex; rowAction = -1; return }
     var sIdx = sections.indexOf(focusSection)
-    if (sIdx < 0) { focusSection = sections[0]; selectedIndex = 0; actionFocused = false; return }
+    if (sIdx < 0) { focusSection = sections[0]; selectedIndex = 0; rowAction = -1; return }
 
     var idx = selectedIndex
     var max = sectionCount(focusSection) - 1
 
     if (delta > 0) {
-      if (idx < max) { selectedIndex = idx + 1; actionFocused = false; return }
+      if (idx < max) { selectedIndex = idx + 1; rowAction = -1; return }
       if (sIdx < sections.length - 1) {
         focusSection = sections[sIdx + 1]
         selectedIndex = 0
-        actionFocused = false
+        rowAction = -1
       }
     } else {
-      if (idx > 0) { selectedIndex = idx - 1; actionFocused = false; return }
+      if (idx > 0) { selectedIndex = idx - 1; rowAction = -1; return }
       if (sIdx > 0) {
         focusSection = sections[sIdx - 1]
         selectedIndex = sectionCount(focusSection) - 1
-        actionFocused = false
+        rowAction = -1
       } else {
-        focusSection = "header"; headerIndex = toggleHeaderIndex; actionFocused = false
+        focusSection = toolsAvailable ? "tools" : "header"
+        headerIndex = toggleHeaderIndex; toolIndex = 0; rowAction = -1
       }
     }
+  }
+
+  function setToolCursor(index) {
+    cursorActive = true
+    focusSection = "tools"
+    toolIndex = index
+    rowAction = -1
+  }
+
+  onToolsAvailableChanged: if (!toolsAvailable && focusSection === "tools") {
+    focusSection = "header"
+    headerIndex = toggleHeaderIndex
   }
 
   function setHeaderCursor(index) {
     cursorActive = true
     focusSection = "header"
     headerIndex = index
-    actionFocused = false
+    rowAction = -1
   }
 
   function moveCursorH(delta) {
@@ -381,11 +609,12 @@ Panel {
       else if (delta > 0) headerIndex = toggleHeaderIndex
       return
     }
+    if (focusSection === "tools") { toolIndex = delta > 0 ? 1 : 0; return }
     if (focusSection !== "known" && focusSection !== "connected") return
     var dev = deviceAt(focusSection, selectedIndex)
     if (!dev || !dev.address) return
-    if (delta > 0) actionFocused = true
-    else if (delta < 0) actionFocused = false
+    var last = dev.address === expandedAddress ? 3 : 1
+    rowAction = Math.max(-1, Math.min(last, rowAction + delta))
   }
 
   function activateCursor() {
@@ -394,8 +623,13 @@ Panel {
       else toggleBluetooth()
       return
     }
+    if (focusSection === "tools") {
+      if (toolIndex === 0) toggleVisibility()
+      else resetAdapter()
+      return
+    }
     if (actionFocused) {
-      deleteSelected()
+      runRowAction(deviceAt(focusSection, selectedIndex), rowAction)
       return
     }
 
@@ -426,6 +660,8 @@ Panel {
   // starts a fresh session on its own.
   function rescan() {
     if (!canRescan || rescanning) return
+    // Searching ends the visibility; discoveryRetry takes it from there.
+    if (visibleToOthers) { rescanning = true; setVisibility(false); return }
     if (!adapter.discovering) return
     rescanning = true
     owesDiscoveryStop = true
@@ -438,7 +674,14 @@ Panel {
   }
 
   onOpenedChanged: {
-    if (!opened) rescanning = false
+    if (!opened) {
+      rescanning = false
+      expandedAddress = ""
+      confirming = ""
+      silentSeconds = 0
+      resetFailed = false
+      if (repairing && !repairing.fromDevice) repairing = null
+    }
     if (opened) {
       // Adopt a discovery session that is already running — a popout handoff
       // from another monitor, or one leaked by an instance that could not
@@ -448,7 +691,7 @@ Panel {
       else if (knownDevices.length > 0) { focusSection = "known"; selectedIndex = 0 }
       else if (discoveredDevices.length > 0) { focusSection = "discovered"; selectedIndex = 0 }
       else { focusSection = "header"; headerIndex = toggleHeaderIndex }
-      actionFocused = false
+      rowAction = -1
       cursorActive = false
     }
   }
@@ -508,7 +751,7 @@ Panel {
     // be let through: toggling the adapter empties and refills the device
     // lists, and clamping would knock the cursor off the hero switch every
     // time it is used.
-    if (focusSection === "header") return
+    if (focusSection === "header" || focusSection === "tools") return
     if (!sections || !sections.length) {
       selectedIndex = 0
       return
@@ -542,7 +785,7 @@ Panel {
     interval: 1000
     repeat: true
     triggeredOnStart: true
-    running: root.opened && root.adapter !== null && root.adapter.enabled && !root.adapter.discovering
+    running: root.scanWanted && !root.adapter.discovering
     onTriggered: {
       root.owesDiscoveryStop = true
       root.adapter.discovering = true
@@ -568,13 +811,13 @@ Panel {
     interval: 1000
     repeat: true
     property int attempts: 0
-    running: !root.opened && root.owesDiscoveryStop && root.adapter !== null && root.adapter.discovering === true
+    running: !root.scanWanted && root.owesDiscoveryStop && root.adapter !== null && root.adapter.discovering === true
     onRunningChanged: if (running) attempts = 0
     onTriggered: {
       // The scan now serves the open panel, so the debt moves with it — B may
       // have opened before BlueZ confirmed A's start, in which case B's own
       // open-time adoption saw nothing to adopt.
-      var sibling = root.openSibling()
+      var sibling = root.opened ? null : root.openSibling()
       if (sibling) {
         sibling.owesDiscoveryStop = true
         root.owesDiscoveryStop = false
@@ -621,9 +864,83 @@ Panel {
 
   Timer {
     id: pendingTimeout
-    interval: 20000
+    // Longer than the helper can take (pair, connect and settle); it reports
+    // failures itself, so this only catches one that never came back.
+    interval: 50000
     repeat: false
     onTriggered: root.pendingActions = ({})
+  }
+
+  Component {
+    id: actionProcess
+    Process {
+      id: process
+      property string action
+      property string address
+      command: root.deviceCommand(action, address)
+      onExited: function(code) {
+        root.finishDeviceAction(action, address, code)
+        process.destroy()
+      }
+    }
+  }
+
+  Process {
+    id: resetProc
+    command: ["wh01s17-bluetooth-power", "reset"]
+    onExited: function(code) { root.resetFailed = code !== 0 }
+  }
+
+  Process {
+    id: statusProc
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var status = Model.parseStatus(text)
+        if (status && status.address === root.expandedAddress) root.deviceStatus = status
+        else if (status) Qt.callLater(root.refreshDeviceStatus)
+      }
+    }
+  }
+
+  // A phone's keyboard app links and unlinks without BlueZ reporting it here.
+  Timer {
+    interval: 2000
+    repeat: true
+    triggeredOnStart: true
+    running: root.opened && root.expandedAddress !== ""
+    onTriggered: root.refreshDeviceStatus()
+  }
+
+  Timer {
+    interval: 1000
+    repeat: true
+    running: root.visibleToOthers && root.opened
+    triggeredOnStart: true
+    onTriggered: root.now = Date.now()
+  }
+
+  // A pairing may still be completing when the visibility runs out.
+  Timer {
+    interval: 30000
+    running: root.watchingPairings && !root.visibleToOthers
+    onTriggered: root.watchingPairings = false
+  }
+
+  Timer {
+    interval: 1000
+    repeat: true
+    running: root.scanWanted && root.adapter.discovering
+    onTriggered: {
+      if (root.connectedDevices.length > 0 || Model.heardCount(root.devices) > 0) root.silentSeconds = 0
+      else root.silentSeconds += 1
+    }
+  }
+
+  Timer {
+    id: confirmTimeout
+    interval: 4000
+    onTriggered: root.confirming = ""
   }
 
   Timer {
@@ -688,6 +1005,7 @@ Panel {
     function hide() { root.close() }
     function toggle() { root.toggle() }
     function toggleBluetooth() { root.toggleBluetooth() }
+    function toggleVisibility() { root.toggleVisibility() }
   }
 
   BarIconButton {
@@ -698,6 +1016,7 @@ Panel {
     tooltipText: {
       if (!root.adapter) return "Bluetooth no disponible"
       if (!root.adapter.enabled) return "Bluetooth apagado"
+      if (root.visibleToOthers) return "Bluetooth visible como “" + root.adapter.name + "”"
       var connected = root.connectedDevices || []
       if (connected.length === 0) return "Bluetooth encendido · sin dispositivos"
       var names = []
@@ -736,6 +1055,9 @@ Panel {
       onTextKey: function(t) {
         if (t === "b" || t === "B") root.toggleBluetooth()
         else if (t === "r" || t === "R") root.rescan()
+        else if (t === "v" || t === "V") root.toggleVisibility()
+        else if (root.newDeviceAddress !== "" && (t === "t" || t === "T")) root.answerNewDevice(true)
+        else if (root.newDeviceAddress !== "" && (t === "n" || t === "N")) root.answerNewDevice(false)
       }
 
       Column {
@@ -833,6 +1155,97 @@ Panel {
               font.letterSpacing: 1.2
               elide: Text.ElideRight
               width: parent.width
+            }
+          }
+        }
+
+        // ---------- Tools: visibility · adapter reset ----------
+        Row {
+          id: tools
+          visible: root.toolsAvailable
+          width: parent.width
+          spacing: Style.space(8)
+          readonly property real cellWidth: (width - spacing) / 2
+
+          Button {
+            width: tools.cellWidth
+            bordered: true
+            selected: root.visibleToOthers
+            iconText: root.visibleToOthers ? "" : "󰈉"
+            text: root.visibleToOthers ? "Visible" : "Make visible"
+            tooltipText: root.visibleToOthers ? "Hide this computer (v)" : "Let phones and other computers find this one (v)"
+            foreground: root.bar.foreground
+            fontFamily: root.bar.fontFamily
+            fontSize: Style.font.bodySmall
+            hasCursor: root.cursorActive && root.focusSection === "tools" && root.toolIndex === 0
+            onHovered: function(on) { if (on) root.setToolCursor(0) }
+            onClicked: root.toggleVisibility()
+          }
+
+          Button {
+            width: tools.cellWidth
+            bordered: true
+            iconText: "󰜉"
+            text: root.confirming === "reset" ? "Click to confirm" : "Restart adapter"
+            tooltipText: "Turns the radio off and on. Use it when nothing connects"
+            foreground: root.confirming === "reset" ? root.bar.urgent : root.bar.foreground
+            fontFamily: root.bar.fontFamily
+            fontSize: Style.font.bodySmall
+            hasCursor: root.cursorActive && root.focusSection === "tools" && root.toolIndex === 1
+            onHovered: function(on) { if (on) root.setToolCursor(1) }
+            onClicked: root.resetAdapter()
+          }
+        }
+
+        CursorSurface {
+          id: noticeBox
+          visible: root.notice !== null
+          width: parent.width
+          bordered: true
+          foreground: root.bar.foreground
+          implicitHeight: noticeColumn.implicitHeight + Style.space(20)
+          readonly property string kind: root.notice ? root.notice.kind : ""
+
+          Column {
+            id: noticeColumn
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.margins: Style.space(10)
+            spacing: Style.space(8)
+
+            Text {
+              textFormat: Text.PlainText
+              width: parent.width
+              text: root.notice ? root.notice.text : ""
+              color: noticeBox.kind === "stuck" || noticeBox.kind === "new" ? root.bar.urgent : root.bar.foreground
+              font.family: root.bar.fontFamily
+              font.pixelSize: Style.font.bodySmall
+              wrapMode: Text.WordWrap
+            }
+
+            Row {
+              visible: noticeBox.kind === "new" || noticeBox.kind === "repair"
+              spacing: Style.space(8)
+
+              Button {
+                visible: noticeBox.kind === "new"
+                bordered: true
+                text: "Trust it (t)"
+                foreground: root.bar.foreground
+                fontFamily: root.bar.fontFamily
+                fontSize: Style.font.bodySmall
+                onClicked: root.answerNewDevice(true)
+              }
+
+              Button {
+                bordered: true
+                text: noticeBox.kind === "new" ? "Remove it (n)" : "Cancel"
+                foreground: root.bar.foreground
+                fontFamily: root.bar.fontFamily
+                fontSize: Style.font.bodySmall
+                onClicked: noticeBox.kind === "new" ? root.answerNewDevice(false) : root.cancelRepair()
+              }
             }
           }
         }
@@ -941,7 +1354,7 @@ Panel {
 
         Text {
           textFormat: Text.PlainText
-          visible: root.connectedDevices.length === 0 && root.scrollRows.length === 0
+          visible: root.connectedDevices.length === 0 && root.scrollRows.length === 0 && !root.visibleToOthers && !root.resetting
           text: !root.adapter ? "No Bluetooth adapter"
               : !root.adapter.enabled ? "Turn Bluetooth on to scan"
               : "Scanning for devices…"
@@ -977,6 +1390,15 @@ Panel {
     readonly property bool rowSelected: root.cursorActive && root.focusSection === sectionName && root.selectedIndex === rowIndex
     readonly property bool forgetAvailable: (sectionName === "known" || sectionName === "connected") && !isDiscovered
     readonly property bool showForgetButton: forgetAvailable && (rowMouse.containsMouse || rowSelected)
+    readonly property bool expanded: forgetAvailable && dev.address === root.expandedAddress
+    readonly property int failure: root.failures[dev ? dev.address : ""] || 0
+
+    function focusAction(index) {
+      root.cursorActive = true
+      root.focusSection = sectionName
+      root.selectedIndex = rowIndex
+      root.rowAction = index
+    }
 
     hasCursor: rowSelected && !root.actionFocused
     current: isConnected
@@ -993,21 +1415,25 @@ Panel {
         return sectionName === "connected" ? "" : "Connected"
       }
       if (action === "connecting" || devState === 3 || dev.pairing === true) return "Connecting…"
-      if (isDiscovered) return ""
+      if (failure !== 0) return Model.failureText(failure)
       return ""
     }
 
     readonly property color statusColor: {
       if (isConnected) return root.bar.foreground
       if (action !== "" || devState === 3 || dev.pairing === true) return root.bar.foreground
-      return Qt.darker(root.bar.foreground, 1.5)
+      return failure !== 0 ? root.bar.urgent : Qt.darker(root.bar.foreground, 1.5)
     }
 
-    implicitHeight: rowContent.implicitHeight + Style.spacing.rowPaddingX
+    readonly property real headHeight: rowContent.implicitHeight + Style.spacing.rowPaddingX
+    implicitHeight: headHeight + (expanded ? details.implicitHeight + Style.space(10) : 0)
 
     MouseArea {
       id: rowMouse
-      anchors.fill: parent
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.top: parent.top
+      height: row.headHeight
       hoverEnabled: true
       acceptedButtons: Qt.LeftButton | Qt.RightButton
       cursorShape: row.dev ? Qt.PointingHandCursor : Qt.ArrowCursor
@@ -1016,7 +1442,7 @@ Panel {
         root.cursorActive = true
         root.focusSection = row.sectionName
         root.selectedIndex = row.rowIndex
-        root.actionFocused = false
+        root.rowAction = -1
       }
 
       onClicked: function(mouse) {
@@ -1042,9 +1468,11 @@ Panel {
       id: rowContent
       anchors.left: parent.left
       anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
+      anchors.top: parent.top
+      anchors.topMargin: Style.spacing.rowPaddingX / 2
       anchors.leftMargin: Style.space(10)
       anchors.rightMargin: Style.space(10)
+      height: implicitHeight
       implicitHeight: Math.max(deviceIcon.implicitHeight, info.implicitHeight, forgetBtn.implicitHeight)
 
       Text {
@@ -1063,8 +1491,8 @@ Panel {
         spacing: Style.space(1)
         anchors.left: deviceIcon.right
         anchors.leftMargin: Style.space(10)
-        anchors.right: forgetBtn.visible ? forgetBtn.left : parent.right
-        anchors.rightMargin: forgetBtn.visible ? Style.space(8) : 0
+        anchors.right: detailsBtn.visible ? detailsBtn.left : parent.right
+        anchors.rightMargin: detailsBtn.visible ? Style.space(8) : 0
         anchors.verticalCenter: parent.verticalCenter
 
         Text {
@@ -1089,30 +1517,100 @@ Panel {
       }
 
       PanelActionButton {
+        id: detailsBtn
+        anchors.right: forgetBtn.left
+        anchors.rightMargin: Style.space(4)
+        anchors.verticalCenter: parent.verticalCenter
+        visible: row.forgetAvailable
+        iconText: row.expanded ? "󰅀" : "󰅂"
+        tooltipText: row.expanded ? "Hide details" : "Details"
+        foreground: root.bar.foreground
+        fontFamily: root.bar.fontFamily
+        hasCursor: row.rowSelected && root.rowAction === 0
+        onHovered: function(on) { row.actionHovered(0, on) }
+        onClicked: root.runRowAction(root.deviceFor(row), 0)
+      }
+
+      PanelActionButton {
         id: forgetBtn
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        visible: row.showForgetButton
+        // Opacity, so the details button keeps its place when this one shows.
+        opacity: row.showForgetButton ? 1 : 0
+        visible: row.forgetAvailable
         iconText: "󰅙"
         tooltipText: "Forget"
         foreground: root.bar.foreground
         hoverColor: root.bar.foreground
         fontFamily: root.bar.fontFamily
-        hasCursor: row.rowSelected && root.actionFocused
-        onHovered: function(isHovered) {
-          if (!isHovered) {
-            if (rowMouse.containsMouse) root.actionFocused = false
-            return
-          }
-          root.cursorActive = true
-          root.focusSection = row.sectionName
-          root.selectedIndex = row.rowIndex
-          root.actionFocused = true
+        hasCursor: row.rowSelected && root.rowAction === 1
+        onHovered: function(on) { row.actionHovered(1, on) }
+        onClicked: root.runRowAction(root.deviceFor(row), 1)
+      }
+    }
+
+    function actionHovered(index, on) {
+      if (on) focusAction(index)
+      else if (rowMouse.containsMouse) root.rowAction = -1
+    }
+
+    Column {
+      id: details
+      visible: row.expanded
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.top: rowContent.bottom
+      anchors.topMargin: Style.space(8)
+      anchors.leftMargin: Style.space(10)
+      anchors.rightMargin: Style.space(10)
+      spacing: Style.space(8)
+
+      Text {
+        textFormat: Text.PlainText
+        width: parent.width
+        text: {
+          if (!row.expanded) return ""
+          var input = Model.inputText(row.dev, root.deviceStatus)
+          return Model.kindLabel(row.dev.icon) + " · " + row.dev.address + (input !== "" ? "\n" + input : "")
         }
-        onClicked: {
-          var dev = root.deviceFor(row)
-          if (!dev) return
-          root.forgetDevice(dev)
+        color: Qt.darker(root.bar.foreground, 1.3)
+        font.family: root.bar.fontFamily
+        font.pixelSize: Style.font.caption
+        wrapMode: Text.WordWrap
+      }
+
+      Row {
+        id: detailActions
+        width: parent.width
+        spacing: Style.space(8)
+        readonly property real cellWidth: (width - spacing) / 2
+
+        Button {
+          width: detailActions.cellWidth
+          bordered: true
+          selected: row.dev ? row.dev.trusted : false
+          text: row.dev && row.dev.trusted ? "Trusted" : "Not trusted"
+          tooltipText: "Trusted devices reconnect on their own"
+          foreground: root.bar.foreground
+          fontFamily: root.bar.fontFamily
+          fontSize: Style.font.bodySmall
+          hasCursor: row.rowSelected && root.rowAction === 2
+          onHovered: function(on) { if (on) row.focusAction(2) }
+          onClicked: root.runRowAction(root.deviceFor(row), 2)
+        }
+
+        Button {
+          width: detailActions.cellWidth
+          bordered: true
+          readonly property bool asking: !!row.dev && root.confirming === row.dev.address
+          text: asking ? "Click to confirm" : "Pair again"
+          tooltipText: "Forgets the device and guides you through a new pairing"
+          foreground: asking ? root.bar.urgent : root.bar.foreground
+          fontFamily: root.bar.fontFamily
+          fontSize: Style.font.bodySmall
+          hasCursor: row.rowSelected && root.rowAction === 3
+          onHovered: function(on) { if (on) row.focusAction(3) }
+          onClicked: root.runRowAction(root.deviceFor(row), 3)
         }
       }
     }
