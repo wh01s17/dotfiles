@@ -1,4 +1,3 @@
-
 [Default Applications]
 text/plain=nvim.desktop
 text/english=nvim.desktop
@@ -25,13 +24,11 @@ image/webp=imv.desktop
 image/bmp=imv.desktop
 image/tiff=imv.desktop
 application/pdf=org.gnome.Evince.desktop
-# Office documents belong to LibreOffice, even when ebook apps are installed.
 application/msword=libreoffice-writer.desktop
 application/vnd.ms-word=libreoffice-writer.desktop
 application/vnd.openxmlformats-officedocument.wordprocessingml.document=libreoffice-writer.desktop
 application/vnd.openxmlformats-officedocument.wordprocessingml.template=libreoffice-writer.desktop
 application/vnd.ms-word.document.macroEnabled.12=libreoffice-writer.desktop
-# Calibre also registers this noncanonical lowercase spelling.
 application/vnd.ms-word.document.macroenabled.12=libreoffice-writer.desktop
 application/vnd.ms-word.template.macroEnabled.12=libreoffice-writer.desktop
 application/vnd.oasis.opendocument.text=libreoffice-writer.desktop
@@ -55,7 +52,6 @@ application/vnd.ms-powerpoint.presentation.macroEnabled.12=libreoffice-impress.d
 application/vnd.ms-powerpoint.slideshow.macroEnabled.12=libreoffice-impress.desktop
 application/vnd.oasis.opendocument.presentation=libreoffice-impress.desktop
 application/vnd.oasis.opendocument.presentation-template=libreoffice-impress.desktop
-# Calibre reads ebooks; document and comic formats use the document viewer.
 application/epub+zip=calibre-ebook-viewer.desktop
 application/ereader=calibre-ebook-viewer.desktop
 application/oebps-package+xml=calibre-ebook-viewer.desktop
@@ -96,9 +92,9 @@ video/x-ogm+ogg=mpv.desktop
 video/x-theora+ogg=mpv.desktop
 application/ogg=mpv.desktop
 x-scheme-handler/claude-cli=claude-code-url-handler.desktop
+audio/x-gtp=TuxGuitar.desktop
 
 [Removed Associations]
-# Keep Calibre out of the handlers for non-ebook formats.
 application/vnd.openxmlformats-officedocument.wordprocessingml.document=calibre-ebook-edit.desktop;calibre-ebook-viewer.desktop;calibre-gui.desktop;
 application/vnd.ms-word.document.macroEnabled.12=calibre-ebook-viewer.desktop;calibre-gui.desktop;
 application/vnd.ms-word.document.macroenabled.12=calibre-ebook-viewer.desktop;calibre-gui.desktop;
@@ -108,3 +104,6 @@ image/vnd.djvu=calibre-ebook-viewer.desktop;calibre-gui.desktop;
 application/x-cb7=calibre-ebook-viewer.desktop;calibre-gui.desktop;
 application/x-cbr=calibre-ebook-viewer.desktop;calibre-gui.desktop;
 application/x-cbz=calibre-ebook-viewer.desktop;calibre-gui.desktop;
+
+[Added Associations]
+audio/x-gtp=TuxGuitar.desktop;
