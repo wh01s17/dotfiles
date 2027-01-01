@@ -1,7 +1,9 @@
 #!/bin/bash
 
-# wh01s17:summary=Unblock and restart the bluetooth service.
+# wh01s17:summary=Unblock and reset the Bluetooth adapter.
 
-echo -e "Unblocking bluetooth...\n"
-rfkill unblock bluetooth
+set -e
+
+echo -e "Restarting the Bluetooth adapter...\n"
+wh01s17-bluetooth-power reset
 rfkill list bluetooth

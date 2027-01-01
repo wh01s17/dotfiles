@@ -30,6 +30,7 @@ args = sys.argv[1:]
 with open(os.environ['ACTION_LOG'], 'a') as log:
     log.write(json.dumps([name, *args]) + '\\n')
 if name == os.environ.get('FAIL_TOOL') and (not os.environ.get('FAIL_ACTION') or args and (args[0].startswith(os.environ['FAIL_ACTION']) or os.environ['FAIL_ACTION'] == '@apply' and args[0] in ('eval', 'keyword'))):
+    print(os.environ.get('FAIL_OUTPUT', ''))
     sys.exit(7)
 if name == 'hyprctl':
     if args[0] == 'activeworkspace': print(' {"id":1,"tiledLayout":"dwindle"}')
@@ -42,7 +43,9 @@ elif name == 'wh01s17-audio-output-sink': print('alsa_output.test')
 elif name == 'pactl':
     if args[:1] == ['get-sink-volume']: print('Volume: front-left: 32768 / 50% / -18.0 dB')
     elif args[:1] == ['get-sink-mute']: print('Mute: no')
-elif name == 'bluetoothctl': print('Powered: yes')
+elif name == 'bluetoothctl':
+    print('Powered: yes')
+    if args[:1] == ['info']: print(os.environ.get('DEVICE_INFO', ''))
 ''')
         mock.chmod(0o755)
         for name in ('hyprctl', 'wh01s17-hw-touchpad', 'wh01s17-hw-touchscreen',
@@ -139,6 +142,8 @@ elif name == 'bluetoothctl': print('Powered: yes')
             ('wh01s17-bluetooth-device', ('disconnect', '00:11:22:33:44:55'), 'bluetoothctl', 'disconnect'),
             ('wh01s17-bluetooth-device', ('forget', '00:11:22:33:44:55'), 'bluetoothctl', 'remove'),
             ('wh01s17-bluetooth-power', ('on',), 'rfkill', 'unblock'),
+            ('wh01s17-bluetooth-power', ('reset',), 'rfkill', 'block'),
+            ('wh01s17-restart-bluetooth', (), 'rfkill', 'block'),
             ('wh01s17-toggle-notification-silencing', (), 'wh01s17-shell', ''),
         ):
             with self.subTest(action=name, args=args):
@@ -147,6 +152,43 @@ elif name == 'bluetoothctl': print('Powered: yes')
                 result = self.run_action(name, *args)
                 self.assertNotEqual(result.returncode, 0, (result.stdout, result.stderr))
                 self.assert_no_success_feedback()
+
+    def test_bluetooth_failures_exit_with_their_reason(self):
+        address = '00:11:22:33:44:55'
+        for action, failing, output, info, expected in (
+            ('connect', 'connect', 'Failed to connect: org.bluez.Error.Failed br-connection-page-timeout', '', 10),
+            ('connect', 'connect', 'Device 00:11:22:33:44:55 not available', '', 10),
+            ('connect', 'connect', 'Failed to connect: org.bluez.Error.Failed br-connection-key-missing', '', 11),
+            ('connect', 'connect', 'Failed to connect: org.bluez.Error.InProgress br-connection-busy', '', 12),
+            ('connect', 'connect', 'Failed to connect: org.bluez.Error.NotAvailable br-connection-profile-unavailable', '', 13),
+            ('connect', 'connect', 'Failed to connect: org.bluez.Error.Failed br-connection-canceled', '', 14),
+            ('connect', 'connect', 'Failed to connect: something new', '', 1),
+            # Busy, but the link the other side was opening came up.
+            ('connect', 'connect', 'Failed to connect: org.bluez.Error.InProgress br-connection-busy', 'Connected: yes', 0),
+            # Already paired: pair fails and the connection still works.
+            ('pair', 'pair', 'Failed to pair: org.bluez.Error.AlreadyExists', '', 0),
+        ):
+            with self.subTest(action=action, output=output, info=info):
+                self.env.update(FAIL_TOOL='bluetoothctl', FAIL_ACTION=failing, FAIL_OUTPUT=output, DEVICE_INFO=info)
+                self.assertEqual(self.run_action('wh01s17-bluetooth-device', action, address).returncode, expected)
+
+    def test_bluetooth_status_tells_a_keyboard_from_media_keys(self):
+        devices = self.root / 'devices'
+        self.env.update(WH01S17_INPUT_DEVICES=str(devices),
+                        DEVICE_INFO='UUID: Human Interface Device... (00001124-0000-1000-8000-00805f9b34fb)')
+        for name, active in (('Phone (AVRCP)', False), ('Phone Keyboard', True)):
+            with self.subTest(name=name):
+                devices.write_text(f'N: Name="{name}"\nU: Uniq=aa:bb:cc:dd:ee:ff\n\n')
+                result = self.run_action('wh01s17-bluetooth-device', 'status', 'AA:BB:CC:DD:EE:FF')
+                self.assertEqual(json.loads(result.stdout),
+                                 {'address': 'AA:BB:CC:DD:EE:FF', 'input': True, 'inputActive': active})
+
+    def test_bluetooth_reset_never_leaves_the_radio_blocked(self):
+        result = self.run_action('wh01s17-bluetooth-power', 'reset')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rfkill = [call[1] for call in self.calls() if call[0] == 'rfkill']
+        self.assertEqual(rfkill[:2], ['block', 'unblock'])
+        self.assertEqual(rfkill[-1], 'unblock')
 
     def test_nightlight_must_reach_the_requested_temperature(self):
         self.env['TEMPERATURE'] = '6500'

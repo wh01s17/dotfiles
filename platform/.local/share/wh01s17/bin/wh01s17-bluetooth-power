@@ -2,7 +2,7 @@
 
 # wh01s17:summary=Turn Bluetooth on or off, remembered across reboots
 # wh01s17:group=bluetooth
-# wh01s17:args=<on|off|toggle|is-on>
+# wh01s17:args=<on|off|toggle|reset|is-on>
 
 # BlueZ never persists an adapter's Powered property, so turning Bluetooth off
 # through bluetoothctl lasts only until the next boot. The rfkill soft block does
@@ -79,11 +79,21 @@ case "${1:-}" in
       power_on
     fi
     ;;
+  reset)
+    # An adapter whose firmware hangs still reports Powered: yes, but hears
+    # nothing and every connection ends in "Host is down". Dropping it for a few
+    # seconds resets it. The trap keeps an interrupted reset from leaving the
+    # block behind, which would survive the reboot.
+    trap 'rfkill unblock bluetooth' EXIT
+    rfkill block bluetooth || exit 1
+    sleep "${WH01S17_BLUETOOTH_RESET_SECONDS:-4}"
+    power_on
+    ;;
   is-on)
     powered
     ;;
   *)
-    echo "Usage: wh01s17-bluetooth-power <on|off|toggle|is-on>" >&2
+    echo "Usage: wh01s17-bluetooth-power <on|off|toggle|reset|is-on>" >&2
     exit 1
     ;;
 esac

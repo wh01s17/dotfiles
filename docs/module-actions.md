@@ -17,7 +17,7 @@ los módulos y sus accesos de menú:
 | Barra, screensaver, suspensión y captura de fallos | Los wrappers conservan el error del toggle en vez de ocultarlo con una notificación o un IPC posterior. |
 | Stay Awake | No imprime el estado solicitado si no pudo guardarlo. |
 | Audio y micrófono | Las operaciones de volumen, mute y salida/entrada predeterminada propagan errores del backend; el OSD de éxito no aparece tras un fallo. Mover streams que desaparecen sigue siendo opcional. |
-| Bluetooth | Pair/connect/disconnect/forget no ocultan el fallo de la operación final; un fallo al desbloquear la radio se propaga. |
+| Bluetooth | Pair/connect salen con un código por motivo (sin respuesta, clave rechazada, ocupado…) y el panel lo muestra en el dispositivo; disconnect/forget no ocultan el fallo de la operación final. Un fallo al desbloquear la radio se propaga, y un reinicio del adaptador interrumpido no la deja bloqueada. |
 | Nightlight | Devuelve error si la temperatura pedida no se alcanza tras los reintentos. |
 | Energía y clima | Los directorios de preferencias se crean y sus errores se propagan; el panel de energía avisa si la acción falla. |
 | Aplicaciones predeterminadas | Terminal y editor crean sus rutas; editor, terminal y agente no anuncian ni lanzan una preferencia que no se pudo guardar. |
