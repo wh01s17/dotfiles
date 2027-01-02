@@ -32,7 +32,7 @@ Panel {
   readonly property var devices: Bluetooth.devices ? Bluetooth.devices.values : []
   readonly property var pipewireNodes: Pipewire.nodes ? Pipewire.nodes.values : []
 
-  // Address -> exit code of the last pair or connect that failed.
+  // Cada dispositivo tiene su propio temporizador para el último error.
   property var failures: ({})
   readonly property bool connecting: Model.hasAction(pendingActions, "connecting")
 
@@ -338,7 +338,9 @@ Panel {
   }
 
   function setFailure(address, code) {
-    failures = Model.withPendingAction(failures, address, code)
+    if (!address || (code && !opened)) return
+    var failure = code ? failureTimeout.createObject(root, { address: address, code: code }) : null
+    failures = Model.withPendingAction(failures, address, failure)
   }
 
   // Success is left to syncPendingActions, which waits for BlueZ to report it.
@@ -680,6 +682,7 @@ Panel {
       confirming = ""
       silentSeconds = 0
       resetFailed = false
+      failures = ({})
       if (repairing && !repairing.fromDevice) repairing = null
     }
     if (opened) {
@@ -869,6 +872,22 @@ Panel {
     interval: 50000
     repeat: false
     onTriggered: root.pendingActions = ({})
+  }
+
+  Component {
+    id: failureTimeout
+    Timer {
+      id: timeout
+      property string address
+      property int code
+      interval: 5000
+      running: true
+      onTriggered: {
+        // Un reintento puede haber generado otro aviso con el mismo código.
+        if (root.failures[address] === timeout) root.setFailure(address, 0)
+        timeout.destroy()
+      }
+    }
   }
 
   Component {
@@ -1391,7 +1410,7 @@ Panel {
     readonly property bool forgetAvailable: (sectionName === "known" || sectionName === "connected") && !isDiscovered
     readonly property bool showForgetButton: forgetAvailable && (rowMouse.containsMouse || rowSelected)
     readonly property bool expanded: forgetAvailable && dev.address === root.expandedAddress
-    readonly property int failure: root.failures[dev ? dev.address : ""] || 0
+    readonly property int failure: root.failures[dev ? dev.address : ""]?.code || 0
 
     function focusAction(index) {
       root.cursorActive = true
